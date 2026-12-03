@@ -1,160 +1,163 @@
-# AMD Vega 56/64 VBIOS Editor
+# Vega PowerPlay Editor
 
-A pure-Python tool for parsing, editing, and exporting AMD Vega 10 series (Vega 56 / Vega 64 / Vega Frontier Edition) VBIOS firmware images. It reads a graphics-card firmware image (`.rom` / `.bin`), parses the PCI ROM header, PCIR, AtomBIOS header, master data table, and the Vega10 PowerPlay table, then presents core/memory clocks, voltages, power limits, and fan parameters in a GUI — with full editing and re-export support.
+Parse and edit the **PowerPlay Table (PPT)** of AMD Vega GPUs.
 
-> ⚠️ **Disclaimer**: Flashing a modified VBIOS carries the risk of bricking your graphics card (rendering it unbootable). This tool is provided for learning and research purposes only. The author is not responsible for any hardware damage, data loss, or other consequences arising from its use. **Always back up the original firmware before flashing, and make sure you know how to recover.**
+Read a firmware image or the soft table currently used by the driver, edit power / clocks / voltages / fan settings field by field, then deliver the result through **SPPT (registry)**. **No firmware flashing.**
 
----
-
-## ✨ Features
-
-- **Structured parsing**: Automatically detects classic vs. compact AtomBIOS headers, locates the master data table and PowerPlayInfo table — no manual offset entry required.
-- **Graphical parameter browser**: All power/clock/voltage/fan parameters are shown categorized by tab, along with their absolute file offsets and raw bytes.
-- **★ Quick Tune**: Directly enter *max core clock / max memory clock / soft overclock ceiling / voltage ceiling* and apply in one click — no need to understand the table internals.
-- **★ Stage Tune**: View and edit each GFXCLK (core) stage frequency, MCLK (memory) stage frequency, and VDDC stage voltage per-stage, with automatic index linkage.
-- **Fine-grained per-field editing**: Double-click any cell in a parameter tab to edit down to a single field.
-- **Hex viewer**: Browse the entire image in 2 KB pages with the PPT region highlighted, for verifying edited bytes.
-- **Save with checksum fix**: "Save As" exports the new image, automatically repairs the 0x21 PCI ROM checksum byte, and generates a `.diff.txt` byte-difference report.
-- **Command-line tool**: `--dump` prints all parsed parameters; `--diff` compares two images byte-by-byte — handy for scripting and troubleshooting.
-
-## 🖥️ Supported Firmware
-
-| Model | Device ID | GFXCLK table rev | Notes |
-|-------|-----------|------------------|-------|
-| AMD RX Vega 56 | `1002:687F` | rev 1 (13-byte records) | Verified byte-by-byte |
-| AMD RX Vega 64 | `1002:687F` | rev 1 | Same Vega10 layout |
-| AMD RX Vega Frontier Edition | `1002:6863` | rev 0 (9-byte records) | Verified; layout auto-selected by rev |
-
-The parsing logic follows the kernel's `drivers/gpu/drm/amd/pm/powerplay/hwmgr/vega10_pptable.h` and has been byte-verified against real XFX RX Vega 56 and AMD RX Vega FE firmware. The GFXCLK dependent-record byte size changes with the table revision (rev 0 = 9 bytes / rev 1 = 13 bytes); the tool reads the table-header rev and automatically picks the correct record layout to avoid misalignment.
+Pure Python + Tkinter, no third-party dependencies.
 
 ---
 
-## 🚀 How to Run
+## Why registry only
 
-### Option 1: Portable EXE (recommended for most users)
+Vega VBIOS images are not encrypted, but they are **signature-checked on the card**. A modified ROM will be rejected by the on-die security processor at POST — even if force-flashed with `-f`.
 
-The `dist/` folder already ships two green single-file executables (built from source, no Python install needed):
+So the firmware route is closed. The workable route is **SPPT**: the AMD driver prefers `PP_PhmSoftPowerPlayTable` in the registry over the table stored in the firmware. Since the driver reads the whole table, structural changes — clock stages, voltage curves, power limits — actually take effect.
 
-| File | Description |
-|------|-------------|
-| `VegaVBIOS编辑器.exe` | GUI version — double-click to run, no console window |
-| `VegaVBIOS编辑器_CLI.exe` | CLI version — keeps the console, for `--dump` / `--diff` |
+It is also reversible: delete the registry value and the card returns to firmware defaults.
 
-> On first launch the executable extracts itself to a temp directory, which takes a few seconds — this is normal. See `dist/使用说明.txt` (Chinese usage notes) for details.
+---
 
-### Option 2: Python source
+## Features
 
-Requires **Python 3.8+ with `tkinter`** (the official Windows installer includes it by default).
+**Parsing**
+- Auto-detects PCI ROM / PCIR / AtomBIOS (classic and compact headers) / master data table / PowerPlayInfo
+- Automatic dispatch between Vega 10 and Vega 20 layouts
+- Every field shows its absolute offset, raw bytes, and converted value
+
+**Editing**
+- ★ **Quick Tune** — max core/memory clock, soft OC ceiling, voltage ceiling, board power limit
+- ★ **Stage Tune** — per-stage clocks, voltages, indices with automatic linkage
+- **Parameter pages** — double-click any cell to edit a single field
+- **Hex viewer** — 2 KB pages with the PPT region highlighted
+- Range validation on voltage / temperature / frequency fields; confirmation prompt on enum fields
+
+**Delivery**
+- Read SPPT from registry / write back / export `.reg` (plus `*_remove.reg`) / byte-diff against current value / delete to roll back
+- Export the PP table as `.bin` for offline editing on a machine without the card
+
+**Analysis**
+- `--dump` prints every field; `--diff` compares two images
+- ROM export repairs the 0x21 checksum and emits a `.diff.txt`
+
+---
+
+## Supported hardware
+
+| Family | Model | Device ID | Table size |
+|---|---|---|---|
+| Vega 10 | RX Vega 56 / 64 / Frontier Edition | `1002:687F` / `6863` | 960 B (64-byte aligned) |
+| Vega 10 | Radeon Instinct MI25 | `1002:6860` | 681 B (packed) |
+| Vega 20 | Radeon VII | `1002:66AF` | 1730 B (flat) |
+| Vega 20 | Radeon Pro VII / MI50 | `1002:66A1` | 1730 B |
+
+> MI25 uses the same structure as consumer cards but packs its sub-tables without alignment, giving a 681-byte table instead of the usual 960. The parser relies on sub-table pointers only, so both layouts work.
+
+**Out of scope**: Navi / RDNA and newer. The table structures differ entirely, and mature tools already cover them — Red BIOS Editor for firmware, MorePowerTool for SPPT.
+
+---
+
+## Install
+
+### Portable build (Windows)
+
+Download from [Releases](../../releases):
+
+| File | Purpose |
+|---|---|
+| `VegaVBIOS编辑器.exe` | GUI |
+| `VegaVBIOS编辑器_CLI.exe` | CLI for `--dump` / `--diff` / `--sppt-*` |
+
+Single-file executables, no Python required.
+
+### From source
+
+Requires **Python 3.8+** with `tkinter`.
 
 ```bash
-# Launch the GUI directly (optionally with an image path)
+git clone <repo>
+cd vega_vbios_editor
 python main.py
-python main.py path/to/your.rom
-
-# Or use the launcher script (Windows)
-start_editor.bat
-```
-
-#### Command-line usage
-
-```bash
-# Parse and print all parameters (no GUI)
-python main.py your.rom --dump
-VegaVBIOS编辑器_CLI.exe your.rom --dump
-
-# Compare the byte differences between two images
-python main.py --diff original.rom modified.rom
-VegaVBIOS编辑器_CLI.exe --diff original.rom modified.rom
+python main.py your.rom
 ```
 
 ---
 
-## 📖 Usage Workflow
+## Quick start
 
-1. **File → Open** and load the VBIOS image (`.rom` / `.bin`).
-2. On the **★ Quick Tune** tab, fill in the max core clock, max memory clock, soft overclock ceiling, and voltage ceiling, then click "Apply".
-3. On the **★ Stage Tune** tab, fine-tune core/memory frequencies and core voltage per-stage; or **double-click a cell** in any parameter tab for precise edits.
-4. Switch to the **Hex** tab to verify the changed bytes.
-5. **File → Save As** to export the new image — the checksum is auto-fixed and a `originalname.diff.txt` report is generated.
-6. Flash it with your preferred tool (e.g. amdvbflash / ATI Flash) — **back up the original first**.
+1. **File → Open** a `.rom` / `.bin`, or **File → Load SPPT from Registry**
+2. Edit values in **★ Quick Tune**, or fine-tune stage by stage
+3. Verify modified bytes in the **Hex** tab
+4. **Tools → Write SPPT to Registry** (admin required) or **Export SPPT Registry File**
+5. Reboot and verify with GPU-Z / HWiNFO
+6. To roll back, boot into Safe Mode and import `*_remove.reg`
+
+> Export the PP table as `.bin` before writing, as a backup.
 
 ---
 
-## 🔧 Build the EXE Yourself
-
-The repo includes `build_exe.bat` (Windows), which will:
-
-1. Auto-detect a Python interpreter that has `tkinter`;
-2. Create an isolated virtual environment `.build_env` (does not pollute the system Python);
-3. Install PyInstaller;
-4. Package both a GUI build (no console) and a CLI build (with console) into `dist/`.
+## CLI
 
 ```bat
-build_exe.bat
-```
+VegaVBIOS编辑器_CLI.exe your.rom --dump
+VegaVBIOS编辑器_CLI.exe --diff original.rom modified.rom
 
-> Note: Under paths containing Chinese characters, PyInstaller may occasionally fail while cleaning the previous build (`SHFileOperationW 失败: 0x2`); the script works around this by deleting the old exe first. If you hit other issues, delete `dist/` and `build/` and retry.
-
----
-
-## 📂 Project Structure
-
-```
-vega_vbios_editor/
-├── main.py                 # Entry point: GUI + CLI (--dump / --diff)
-├── start_editor.bat        # Source launcher script (Windows)
-├── build_exe.bat           # Build portable EXE
-├── vbios/                  # Core parsing/editing library
-│   ├── __init__.py         # Version
-│   ├── fields.py           # FieldDef / FieldValue declarative fields and I/O
-│   ├── parser.py           # PCI ROM / PCIR / AtomBIOS header / master data table parsing
-│   ├── ppt.py              # Vega10 PowerPlay table parsing (with sub-table layouts)
-│   ├── checksum.py         # 0x21 checksum repair and validation
-│   └── gui.py              # Tkinter GUI
-├── tests/
-│   ├── run_tests.py        # Synthetic Vega56 ROM self-test
-│   └── vega56_sample.rom   # Test sample
-└── dist/                   # Build output (GUI/CLI EXE + usage notes)
+VegaVBIOS编辑器_CLI.exe --sppt-list
+VegaVBIOS编辑器_CLI.exe --sppt-dump 0003
+VegaVBIOS编辑器_CLI.exe --sppt-read 0003 backup.bin
+VegaVBIOS编辑器_CLI.exe --sppt-write 0003 modified.bin
+VegaVBIOS编辑器_CLI.exe --sppt-delete 0003
 ```
 
 ---
 
-## 🧩 Parsing Principle (brief)
+## How it works
 
 ```
-0x55AA signature
-  └─ 0x18   → PCIR structure (vendor/device ID, image length)
-  └─ 0x48   → AtomBIOS header ('ATOM' signature, firmware name)
-       └─ Master data table pointer (location varies by header version, auto-detected: 0x30/0x32/0x20/0x22/0x1E)
-            └─ Index 15 = PowerPlayInfo (PPT base)
-                 └─ Vega10 PPT header (0x5C) + 19 sub-table pointers (relative offsets)
-                      ├─ Power state table
-                      ├─ Core clock GFXCLK dependent table (9B/13B layout by rev)
-                      ├─ Memory clock MCLK dependent table
-                      ├─ SOCCLK / DCEFCLK / PIXCLK / DISPCLK / PHYCLK
-                      ├─ VDDC / VDDMem / VDDCI voltage lookup tables
-                      ├─ Fan table, PowerTune table, thermal control, PCIe table
-                      └─ MM dependent table
+0x55AA → PCIR → AtomBIOS header → master data table → index 15 = PowerPlayInfo
+
+Vega 10: 0x56 header + 19 sub-table pointers
+Vega 20: flat layout, PPTable_t embedded at +0x1DA
 ```
 
-- Clock raw unit is **10 kHz** (`scale=100` converts to MHz); voltage unit is **mV**.
-- All fields are described declaratively with `FieldDef`; the GUI and CLI share the same definitions and conversion rules, ensuring "display value" and "written byte" stay consistent.
-- Stage `i` of GFXCLK has `vdd_ind = i`, directly mapping to stage `i` of the VDDC lookup table, so voltage edits keep this linkage automatically.
+- Vega 10 clocks are in 10 kHz units (÷100 → MHz); voltages are plain mV
+- Vega 20 clocks are already MHz; voltages are mV×4 (Q2)
+- Conversion is driven by `FieldDef.scale`, shared by parser and UI
+
+Layout references:
+
+- [`docs/vega10_ppt_layout.md`](docs/vega10_ppt_layout.md)
+- [`docs/vega20_ppt_layout.md`](docs/vega20_ppt_layout.md)
 
 ---
 
-## ✅ Tests
+## Tests
 
 ```bash
 python tests/run_tests.py
+python tools/smoke_validation.py
+python tools/verify_vega20_layout.py [sample.rom]
 ```
 
-The test builds a synthetic 64 KB ROM whose structure matches a real Vega10 firmware, covering parsing, edit-write-back, and checksum repair, and verifies the parse produces no anomaly warnings (`issues` is empty).
+Vega 20 layout verification needs a real Radeon VII / MI50 dump (not committed — see `.gitignore`). It asserts `sizeof(PPTable_t) == usStructureSize − 0x1DA` (1256 == 1256).
 
 ---
 
-## 📄 License
+## Known limitations
 
-This project is released under the **MIT License**. See `LICENSE` (if present).
+- Vega 20 SPPT is **not verified on real hardware** yet. The layout is byte-verified, but driver acceptance still needs a physical card.
+- The 681-byte MI25 SPPT is likewise unverified on hardware.
+- MI25 / MI50 expose an empty OverDrive table, so clocks can only be edited directly.
+- Vega 10 has a single VDDMem and VDDCI entry — changes apply globally.
+- Vega 10 has no separate SoC voltage table; the MCLK `SOC_VDD` index points into VDDC.
 
-> Reminder: this tool is for learning and research only. Modifying and flashing GPU firmware may void your warranty or damage the device — use at your own risk.
+---
+
+## Disclaimer
+
+For learning and research only.
+
+An invalid PowerPlay table can prevent the driver from loading (black screen / Code 43). The author is not responsible for any hardware damage or data loss.
+
+**Back up the original table and keep `*_remove.reg` before writing.**
+

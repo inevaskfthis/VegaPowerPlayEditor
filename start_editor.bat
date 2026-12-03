@@ -1,4 +1,21 @@
 @echo off
-rem AMD Vega 56/64 VBIOS 编辑器启动脚本(使用系统 Python 3.10,自带 tkinter)
+rem Vega PowerPlay Editor - source launcher
+rem Prefers a windowed interpreter so no console window is left open.
 cd /d "%~dp0"
-start "" "C:\Program Files\Python310\pythonw.exe" main.py %*
+
+where pythonw >nul 2>&1
+if not errorlevel 1 (
+    start "" pythonw main.py %*
+    exit /b 0
+)
+
+where pyw >nul 2>&1
+if not errorlevel 1 (
+    start "" pyw -3 main.py %*
+    exit /b 0
+)
+
+echo [error] No suitable Python found (need 3.8+ with tkinter).
+echo Install Python from python.org and enable "Add Python to PATH".
+pause
+exit /b 1

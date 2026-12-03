@@ -14,6 +14,7 @@ NANO) 固件逐字节验证:
 import struct
 from collections import OrderedDict
 from .fields import FieldDef, read
+from . import tabs as T
 
 
 def _u8(d, o):
@@ -42,13 +43,23 @@ HEADER_FIELDS = [
     FieldDef("ulv_mp1clk",  "ULV MP1CLK DID",        0x23, "H"),
     FieldDef("ulv_gfx_bp",  "ULV GFXCLK Bypass",     0x25, "H"),
     FieldDef("gfx_slew",    "GFXCLK 压摆率",         0x27, "H"),
-    FieldDef("vm_gfx",      "电压模式 GFX",          0x29, "B"),
-    FieldDef("vm_soc",      "电压模式 SOC",          0x2A, "B"),
-    FieldDef("vm_uclk",     "电压模式 UCLK",         0x2B, "B"),
-    FieldDef("vm_uvd",      "电压模式 UVD",          0x2C, "B"),
-    FieldDef("vm_vce",      "电压模式 VCE",          0x2D, "B"),
-    FieldDef("vm_mp0",      "电压模式 MP0",          0x2E, "B"),
-    FieldDef("vm_dcef",     "电压模式 DCEF",         0x2F, "B"),
+    # 电压模式：0=AVFS 插值 1=AVFS 最坏情况 2=静态
+    # 实测 6 份原厂 Vega56/64 固件全部一致（GFX/SOC/UCLK/UVD/VCE=0, MP0=2, DCEF=1），
+    # 属固件出厂调校，改它没有收益，只会破坏 AVFS 自适应。
+    FieldDef("vm_gfx",  "电压模式 GFX (0/1/2)",  0x29, "B",
+             note="0=AVFS插值 1=AVFS最坏 2=静态 | 原厂固定 0，⚠不建议改"),
+    FieldDef("vm_soc",  "电压模式 SOC (0/1/2)",  0x2A, "B",
+             note="0=AVFS插值 1=AVFS最坏 2=静态 | 原厂固定 0，⚠不建议改"),
+    FieldDef("vm_uclk", "电压模式 UCLK (0/1/2)", 0x2B, "B",
+             note="0=AVFS插值 1=AVFS最坏 2=静态 | 原厂固定 0，⚠不建议改"),
+    FieldDef("vm_uvd",  "电压模式 UVD (0/1/2)",  0x2C, "B",
+             note="0=AVFS插值 1=AVFS最坏 2=静态 | 原厂固定 0，⚠不建议改"),
+    FieldDef("vm_vce",  "电压模式 VCE (0/1/2)",  0x2D, "B",
+             note="0=AVFS插值 1=AVFS最坏 2=静态 | 原厂固定 0，⚠不建议改"),
+    FieldDef("vm_mp0",  "电压模式 MP0 (0/1/2)",  0x2E, "B",
+             note="0=AVFS插值 1=AVFS最坏 2=静态 | 原厂固定 2(静态)，⚠不建议改"),
+    FieldDef("vm_dcef", "电压模式 DCEF (0/1/2)", 0x2F, "B",
+             note="0=AVFS插值 1=AVFS最坏 2=静态 | 原厂固定 1(最坏)，⚠不建议改"),
     # 19 个子表指针(只读),解析子表时使用同名 key
     FieldDef("state_off",    "状态表偏移",           0x30, "H", editable=False),
     FieldDef("fan_off",      "风扇表偏移",           0x32, "H", editable=False),
@@ -218,47 +229,47 @@ class PPT:
         self.table_size = _u16(d, self.base)
         self.range = (self.base, min(self.base + self.table_size, len(d)))
 
-        self.tabs["PPT 基本信息"] = [
+        self.tabs[T.TAB_HEADER] = [
             (f.name, read(d, self.base, f)) for f in HEADER_FIELDS
         ]
         off = {f.key: _u16(d, self.base + f.offset)
                for f in HEADER_FIELDS if f.key.endswith("_off")}
 
-        self._parse_records(d, off["state_off"], "电源状态表",
+        self._parse_records(d, off["state_off"], T.TAB_STATE_ARRAY,
                             STATE_RECORD, STATE_RECORD_SIZE)
         # GFXCLK 记录布局随 rev 变化,必须按 rev 选择(见 GFXCLK_RECORD_V0/V1)
         self._parse_records(
-            d, off["gfxclk_off"], "核心时钟 (GFXCLK)",
+            d, off["gfxclk_off"], T.TAB_GFXCLK,
             GFXCLK_RECORD_V1, GFXCLK_SIZE_V1,
             size_map={0: (GFXCLK_RECORD_V0, GFXCLK_SIZE_V0),
                       1: (GFXCLK_RECORD_V1, GFXCLK_SIZE_V1)})
-        self._parse_records(d, off["socclk_off"], "SOCCLK",
+        self._parse_records(d, off["socclk_off"], T.TAB_SOCCLK,
                             SIMPLE_CLK_RECORD, SIMPLE_CLK_RECORD_SIZE)
-        self._parse_records(d, off["mclk_off"], "显存时钟 (MCLK)",
+        self._parse_records(d, off["mclk_off"], T.TAB_MCLK,
                             MCLK_RECORD, MCLK_RECORD_SIZE)
-        self._parse_records(d, off["dcefclk_off"], "DCEFCLK",
+        self._parse_records(d, off["dcefclk_off"], T.TAB_DCEFCLK,
                             SIMPLE_CLK_RECORD, SIMPLE_CLK_RECORD_SIZE)
-        self._parse_records(d, off["dispclk_off"], "DISPCLK",
+        self._parse_records(d, off["dispclk_off"], T.TAB_DISPCLK,
                             SIMPLE_CLK_RECORD, SIMPLE_CLK_RECORD_SIZE)
-        self._parse_records(d, off["pixclk_off"], "PIXCLK",
+        self._parse_records(d, off["pixclk_off"], T.TAB_PIXCLK,
                             SIMPLE_CLK_RECORD, SIMPLE_CLK_RECORD_SIZE)
-        self._parse_records(d, off["phyclk_off"], "PHYCLK",
+        self._parse_records(d, off["phyclk_off"], T.TAB_PHYCLK,
                             SIMPLE_CLK_RECORD, SIMPLE_CLK_RECORD_SIZE)
-        self._parse_records(d, off["vddc_off"], "VDDC 电压查找表",
+        self._parse_records(d, off["vddc_off"], T.TAB_VDDC,
                             VDD_RECORD, VDD_RECORD_SIZE)
-        self._parse_records(d, off["vddmem_off"], "显存电压查找表 (VDDMem)",
+        self._parse_records(d, off["vddmem_off"], T.TAB_VDDMEM,
                             VDD_RECORD, VDD_RECORD_SIZE)
-        self._parse_records(d, off["vddci_off"], "VDDCI 电压查找表",
+        self._parse_records(d, off["vddci_off"], T.TAB_VDDCI,
                             VDD_RECORD, VDD_RECORD_SIZE)
-        self._parse_records(d, off["mm_off"], "MM 依赖表",
+        self._parse_records(d, off["mm_off"], T.TAB_MM,
                             MM_RECORD, MM_RECORD_SIZE)
-        self._parse_fixed(d, off["fan_off"], "风扇控制",
+        self._parse_fixed(d, off["fan_off"], T.TAB_FAN,
                           FAN_FIELDS, FAN_TABLE_SIZE)
-        self._parse_fixed(d, off["ptune_off"], "功耗 / PowerTune",
+        self._parse_fixed(d, off["ptune_off"], T.TAB_POWERTUNE,
                           POWERTUNE_FIELDS, POWERTUNE_SIZE)
-        self._parse_fixed(d, off["thermal_off"], "热控制器 (原始)",
+        self._parse_fixed(d, off["thermal_off"], T.TAB_THERMAL,
                           THERMAL_FIELDS, THERMAL_SIZE)
-        self._parse_fixed(d, off["pcie_off"], "PCIe 表 (原始)",
+        self._parse_fixed(d, off["pcie_off"], T.TAB_PCIE,
                           PCIE_FIELDS, PCIE_SIZE)
 
     # ---------- 简易调节辅助:定位最高档与 OD 上限字段 ----------
@@ -285,10 +296,39 @@ class PPT:
 
     def find_header_field(self, field_key):
         """在 PPT 头标签页里按 key 找字段(如 max_od_eng / max_od_mem)。"""
-        for _, fv in self.tabs.get("PPT 基本信息", []):
+        for _, fv in self.tabs.get(T.TAB_HEADER, []):
             if fv.fdef.key == field_key:
                 return fv
         return None
+
+    def find_table_field(self, tab_title, field_key):
+        """在任意子表标签页里按 key 找字段(如 PowerTune 的 socket_pwr)。"""
+        for _, fv in self.tabs.get(tab_title, []):
+            if fv.fdef.key == field_key:
+                return fv
+        return None
+
+    def socket_power_fv(self):
+        """PowerTune 表的插槽功耗限制(整卡功耗墙,单位 W)。"""
+        return self.find_table_field(T.TAB_POWERTUNE, "socket_pwr")
+
+    def pcl_fv(self):
+        """PPT 头里的功耗控制上限(WattMan 功耗滑块最大幅度,如 50 = +50%)。"""
+        return self.find_header_field("pcl")
+
+    def sppt_blob(self):
+        """整块 PP 表二进制(含公共表头与全部子表),可直接作为 SPPT 写入注册表。
+
+        Vega 卡端硬件在 POST 时校验 ROM 镜像签名,改过的 ROM 刷入会无显示;
+        而驱动会优先使用注册表 PP_PhmSoftPowerPlayTable 覆盖固件表,因此把
+        改好的整块 PP 表导成 SPPT 是绕开签名、让改动真正生效的唯一可行路径。
+        """
+        if self.base is None or not self.table_size:
+            return None
+        end = min(self.base + self.table_size, len(self.img.data))
+        if end <= self.base:
+            return None
+        return bytes(self.img.data[self.base:end])
 
     def clk_records(self, tab_title):
         """返回 tab_title 各档的 clk FieldValue(升序)。"""
@@ -296,17 +336,17 @@ class PPT:
         return [self.find_record_field(tab_title, i, "clk") for i in range(n)]
 
     def gfxclk_max_fv(self):
-        recs = self.clk_records("核心时钟 (GFXCLK)")
+        recs = self.clk_records(T.TAB_GFXCLK)
         return recs[-1] if recs else None
 
     def mclk_max_fv(self):
-        recs = self.clk_records("显存时钟 (MCLK)")
+        recs = self.clk_records(T.TAB_MCLK)
         return recs[-1] if recs else None
 
     def vddc_records(self):
         """返回 VDDC 电压查找表各档的 vdd FieldValue(升序)。"""
-        n = self.record_count("VDDC 电压查找表")
-        return [self.find_record_field("VDDC 电压查找表", i, "vdd")
+        n = self.record_count(T.TAB_VDDC)
+        return [self.find_record_field(T.TAB_VDDC, i, "vdd")
                 for i in range(n)]
 
     def vddc_max_fv(self):
@@ -376,3 +416,21 @@ class PPT:
             self.issues.append(f"{title}: 表越界,已跳过")
             return
         self.tabs[title] = [(f.name, read(d, base, f)) for f in fields]
+
+
+def open_ppt(img):
+    """按 PPT 表头自动选择解析器。
+
+    Vega10: ucTableFormatRevision = 8,  表长 960
+    Vega20: ucTableFormatRevision = 11, 表长 1730（扁平布局，PPTable_t @ +0x1DA）
+    """
+    d = img.data
+    base = getattr(img, "ppt_offset", None)
+    if not base or base + 0x56 > len(d):
+        return PPT(img)
+    fmt_rev = d[base + 0x02]
+    size = struct.unpack_from("<H", d, base)[0]
+    if fmt_rev == 11 and size >= 0x1DA + 1256:
+        from .ppt_vega20 import Vega20PPT
+        return Vega20PPT(img)
+    return PPT(img)

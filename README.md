@@ -1,160 +1,175 @@
-# AMD Vega 56/64 VBIOS 编辑器
+# Vega PowerPlay Editor
 
-一个用纯 Python 编写的 AMD Vega 10 系列（Vega 56 / Vega 64 / Vega Frontier Edition）VBIOS 解析、编辑与导出工具。它读取显卡固件镜像（`.rom` / `.bin`），解析出 PCI ROM 头、PCIR、AtomBIOS 头、主数据表以及 Vega10 PowerPlay 表，并以图形界面展示核心/显存时钟、电压、功耗、风扇等参数，支持直接编辑并导出修改后的镜像。
+AMD Vega 系列显卡 **PowerPlay 表（PPT）** 的解析与编辑工具。
 
-> ⚠️ **免责声明**：刷写修改后的 VBIOS 存在使显卡无法启动（变砖）的风险。本工具仅供学习研究，作者不对任何因使用本工具造成的硬件损坏、数据丢失或其他后果负责。**刷写前务必备份原始固件，并确认你知道如何恢复。**
+读取固件镜像或驱动正在使用的软表，按字段修改功耗、频率、电压、风扇，再通过 **SPPT（注册表）** 交给驱动生效。**不刷写固件。**
 
----
-
-## ✨ 功能特性
-
-- **结构化解析**：自动识别经典 / 紧凑 AtomBIOS 头，定位主数据表与 PowerPlayInfo 表，无需手动指定偏移。
-- **图形化参数浏览**：按下述标签页分类展示全部电源/时钟/电压/风扇参数及它们在镜像中的绝对偏移与原始字节。
-- **★ 简易调节**：直接输入「核心最高频率 / 显存最高频率 / 软超频上限 / 电压极限」，一键应用到对应档位，无需懂结构细节。
-- **★ 档位调节**：逐档查看与修改 GFXCLK（核心）各档频率、MCLK（显存）各档频率、VDDC 各档电压，自动联动档位索引。
-- **参数页细调**：在每个参数标签页中双击任意单元格，做精确到单个字段的编辑。
-- **十六进制查看器**：按 2KB 分页查看整段镜像，PPT 区域高亮，方便核对修改字节。
-- **保存即校验**：「另存为」导出新镜像时，自动修复 0x21 处 PCI ROM 校验和，并生成 `.diff.txt` 字节差异报告。
-- **命令行工具**：`--dump` 打印全部解析参数，`--diff` 比较两个镜像的字节差异，便于脚本与排错。
-
-## 🖥️ 支持的固件
-
-| 型号 | Device ID | GFXCLK 表修订 | 说明 |
-|------|-----------|---------------|------|
-| AMD RX Vega 56 | `1002:687F` | rev 1（记录 13 字节） | 已逐字节验证 |
-| AMD RX Vega 64 | `1002:687F` | rev 1 | 同 Vega10 布局 |
-| AMD RX Vega Frontier Edition | `1002:6863` | rev 0（记录 9 字节） | 已验证，自动按 rev 选布局 |
-
-解析逻辑依据内核 `drivers/gpu/drm/amd/pm/powerplay/hwmgr/vega10_pptable.h` 实现，已对真实 XFX RX Vega 56 与 AMD RX Vega FE 固件逐字节校验。GFXCLK 依赖记录的字节数随表修订（rev 0 = 9 字节 / rev 1 = 13 字节）变化，工具会读取表头 rev 自动选择正确的记录布局，避免错位。
+纯 Python + Tkinter，无第三方依赖。
 
 ---
 
-## 🚀 运行方式
+## 为什么只动注册表
 
-### 方式一：便携 EXE（推荐普通用户）
+Vega 的 VBIOS 没有加密，但有**卡端签名校验**：改过的 ROM 即使 `-f` 强行刷入，也会在 POST 阶段被片上安全处理器拒绝，表现为黑屏。
 
-`dist/` 目录已附带两个绿色单文件（由源码打包，无需安装 Python）：
+所以修改固件的路是死的。可行的路是 **SPPT**：AMD 驱动会优先使用注册表里的 `PP_PhmSoftPowerPlayTable`，覆盖固件中的那张表。驱动读的是整块表，因此频率档位、电压曲线、功耗墙这些**结构性改动**都能生效。
 
-| 文件 | 说明 |
-|------|------|
-| `VegaVBIOS编辑器.exe` | 图形界面版，双击即用，无控制台窗口 |
-| `VegaVBIOS编辑器_CLI.exe` | 命令行版，保留控制台，用于 `--dump` / `--diff` |
+这条路可逆——删掉注册表值就回到固件默认，不涉及刷写风险。
 
-> 首次启动需要几秒解压自身到临时目录，属正常现象。详见 `dist/使用说明.txt`。
+---
 
-### 方式二：Python 源码
+## 功能
 
-要求 **Python 3.8+ 且带有 `tkinter`**（官方 Windows 安装包默认包含）。
+**解析**
+- 自动识别 PCI ROM / PCIR / AtomBIOS（经典与紧凑头）/ 主数据表 / PowerPlayInfo
+- Vega 10 与 Vega 20 两套布局自动分派，无需手动选型号
+- 每个字段显示绝对偏移、原始字节与换算值
+
+**编辑**
+- ★ **简易调节**：核心/显存最高频率、软超频上限、电压天花板、整卡功耗墙
+- ★ **档位调节**：逐档修改频率、电压、索引，自动联动
+- **参数页**：双击任意单元格精确改到单字段
+- **十六进制查看器**：2KB 分页，PPT 区域高亮
+- 电压/温度/频率等字段带**安全边界校验**；枚举类字段写入前**二次确认**
+
+**落地**
+- 读注册表 SPPT / 写回 / 导出 `.reg`（附 `*_remove.reg`）/ 与现有值逐字节对比 / 删除回滚
+- 导出 PP 表为 `.bin`，支持无显卡环境下离线编辑
+
+**分析**
+- `--dump` 打印全部字段，`--diff` 比较两个镜像
+- 导出 ROM 时自动修复 0x21 校验和并生成 `.diff.txt`
+
+---
+
+## 支持范围
+
+| 系列 | 型号 | Device ID | 表长 |
+|---|---|---|---|
+| Vega 10 | RX Vega 56 / 64 / Frontier Edition | `1002:687F` / `6863` | 960 B（64 字节对齐） |
+| Vega 10 | Radeon Instinct MI25 | `1002:6860` | 681 B（紧凑布局） |
+| Vega 20 | Radeon VII | `1002:66AF` | 1730 B（扁平布局） |
+| Vega 20 | Radeon Pro VII / MI50 | `1002:66A1` | 1730 B |
+
+> MI25 与消费卡结构相同，但子表不做对齐，表长 681 而非常见的 960。解析器只依赖子表指针，两种打包都能正确处理。
+
+**不在范围内**：Navi / RDNA 及更新架构。表结构完全不同，且已有 [Red BIOS Editor](https://www.igorslab.de/)（固件级）与 [MorePowerTool](https://www.igorslab.de/)（SPPT）覆盖。
+
+---
+
+## 安装
+
+### 便携版（Windows）
+
+从 [Releases](../../releases) 下载：
+
+| 文件 | 用途 |
+|---|---|
+| `VegaVBIOS编辑器.exe` | 图形界面，双击运行 |
+| `VegaVBIOS编辑器_CLI.exe` | 命令行，用于 `--dump` / `--diff` / `--sppt-*` |
+
+绿色单文件，无需安装 Python。首次启动需几秒解压自身。
+
+### 源码运行
+
+要求 **Python 3.8+**，且带 `tkinter`（Windows 官方安装包默认包含）。
 
 ```bash
-# 直接启动图形界面（可附镜像路径）
-python main.py
-python main.py path/to/your.rom
-
-# 或使用启动脚本（Windows）
-start_editor.bat
+git clone <repo>
+cd vega_vbios_editor
+python main.py                 # 启动 GUI
+python main.py your.rom        # 启动并载入镜像
 ```
 
-#### 命令行用法
-
-```bash
-# 解析并打印全部参数（不启动界面）
-python main.py your.rom --dump
-VegaVBIOS编辑器_CLI.exe your.rom --dump
-
-# 比较两个镜像的字节差异
-python main.py --diff original.rom modified.rom
-VegaVBIOS编辑器_CLI.exe --diff original.rom modified.rom
-```
+Windows 也可双击 `start_editor.bat`。
 
 ---
 
-## 📖 使用流程
+## 快速开始
 
-1. **文件 → 打开**，载入 VBIOS 镜像（`.rom` / `.bin`）。
-2. 在 **★ 简易调节** 页直接填入核心/显存最高频率、软超频上限、电压极限，点「应用」。
-3. 在 **★ 档位调节** 页逐档微调核心频率、显存频率、核心电压；或在各参数标签页**双击单元格**做精确编辑。
-4. 切到 **十六进制** 页核对改动字节，确认无误。
-5. **文件 → 另存为** 导出新镜像 —— 自动修复校验和并生成 `原名.diff.txt` 差异报告。
-6. 用你熟悉的刷写工具（如 amdvbflash / ATI Flash）刷入，**先备份原始固件**。
+1. **文件 → 打开**，载入 `.rom` / `.bin`；或 **文件 → 从注册表载入 SPPT** 读当前生效的表
+2. 在 **★ 简易调节** 页填新值，点「应用」；或用 **★ 档位调节** 逐档微调
+3. 切到 **十六进制** 页核对改动
+4. **工具 → 写入 SPPT 到注册表**（需管理员），或 **导出 SPPT 注册表文件** 生成 `.reg`
+5. 重启，用 GPU-Z / HWiNFO 核对
+6. 出问题进安全模式，导入 `*_remove.reg` 或用 **工具 → 删除注册表中的 SPPT**
+
+> 落盘前强烈建议先 **导出 PP 表二进制** 备份当前值。
 
 ---
 
-## 🔧 自行打包为 EXE
-
-仓库提供 `build_exe.bat`（Windows），会：
-
-1. 自动查找带 `tkinter` 的 Python；
-2. 创建隔离虚拟环境 `.build_env`（不污染系统 Python）；
-3. 安装 PyInstaller；
-4. 分别打包 GUI 版（无控制台）与 CLI 版（带控制台）到 `dist/`。
+## 命令行
 
 ```bat
-build_exe.bat
-```
+:: 解析并打印全部参数
+VegaVBIOS编辑器_CLI.exe your.rom --dump
 
-> 注意：在含中文路径的目录下，PyInstaller 清理上一轮产物时偶发 `SHFileOperationW 失败: 0x2`，脚本已做规避（先手动删除旧 exe）。如遇其它问题，删除 `dist/` 与 `build/` 后重试。
+:: 比较两个镜像
+VegaVBIOS编辑器_CLI.exe --diff original.rom modified.rom
 
----
-
-## 📂 项目结构
-
-```
-vega_vbios_editor/
-├── main.py                 # 入口：GUI + CLI（--dump / --diff）
-├── start_editor.bat        # 源码启动脚本（Windows）
-├── build_exe.bat           # 打包为便携 EXE
-├── vbios/                  # 解析/编辑核心库
-│   ├── __init__.py         # 版本号
-│   ├── fields.py           # FieldDef / FieldValue 声明式字段与读写
-│   ├── parser.py           # PCI ROM / PCIR / AtomBIOS 头 / 主数据表解析
-│   ├── ppt.py              # Vega10 PowerPlay 表解析（含各子表布局）
-│   ├── checksum.py         # 0x21 校验和修复与校验
-│   └── gui.py              # Tkinter 图形界面
-├── tests/
-│   ├── run_tests.py        # 合成 Vega56 ROM 自校验测试
-│   └── vega56_sample.rom   # 测试样本
-└── dist/                   # 打包产物（GUI/CLI 两个 EXE + 使用说明）
+:: SPPT（读无需管理员，写/删需要）
+VegaVBIOS编辑器_CLI.exe --sppt-list
+VegaVBIOS编辑器_CLI.exe --sppt-dump 0003
+VegaVBIOS编辑器_CLI.exe --sppt-read 0003 backup.bin
+VegaVBIOS编辑器_CLI.exe --sppt-write 0003 modified.bin
+VegaVBIOS编辑器_CLI.exe --sppt-delete 0003
 ```
 
 ---
 
-## 🧩 解析原理（简述）
+## 工作原理
 
 ```
-0x55AA 签名
-  └─ 0x18   → PCIR 结构（厂商/设备 ID、镜像长度）
-  └─ 0x48   → AtomBIOS 头（'ATOM' 签名、固件名）
-       └─ 主数据表指针（位置随头版本变化，自动探测：0x30/0x32/0x20/0x22/0x1E）
-            └─ 索引 15 = PowerPlayInfo（PPT 基址）
-                 └─ Vega10 PPT 头（0x5C）+ 19 个子表指针（相对偏移）
-                      ├─ 电源状态表
-                      ├─ 核心时钟 GFXCLK 依赖表（按 rev 选 9B/13B 布局）
-                      ├─ 显存时钟 MCLK 依赖表
-                      ├─ SOCCLK / DCEFCLK / PIXCLK / DISPCLK / PHYCLK
-                      ├─ VDDC / VDDMem / VDDCI 电压查找表
-                      ├─ 风扇表、PowerTune 表、热控制、PCIe 表
-                      └─ MM 依赖表
+0x55AA → PCIR → AtomBIOS 头 → 主数据表 → 索引 15 = PowerPlayInfo
+                                                  │
+Vega 10：头 0x56 + 19 个子表指针 ── GFXCLK / MCLK / VDDC / Fan / PowerTune …
+Vega 20：扁平布局，PPTable_t 内嵌于 +0x1DA
 ```
 
-- 时钟原始单位为 **10 kHz**（`scale=100` 换算为 MHz）；电压单位为 **mV**。
-- 所有字段用 `FieldDef` 声明式描述，GUI 与 CLI 共用同一套定义与换算规则，确保「显示值」与「写回字节」一致。
-- GFXCLK 第 `i` 档的 `vdd_ind = i`，直接映射到 VDDC 查找表第 `i` 档，修改电压时会保持该联动。
+- **Vega 10** 时钟原始单位为 10 kHz（÷100 得 MHz），电压直接是 mV
+- **Vega 20** 时钟直接是 MHz，电压是 mV×4（Q2）
+- 换算统一走 `FieldDef.scale`，解析与 UI 共用同一套规则
+
+详细偏移表：
+
+- [`docs/vega10_ppt_layout.md`](docs/vega10_ppt_layout.md)
+- [`docs/vega20_ppt_layout.md`](docs/vega20_ppt_layout.md)
 
 ---
 
-## ✅ 测试
+## 验证
 
 ```bash
-python tests/run_tests.py
+python tests/run_tests.py          # 合成 Vega56 ROM 自检
+python tools/smoke_validation.py   # 编辑边界的回归测试
+python tools/verify_vega20_layout.py [样本.rom]
 ```
 
-测试会构建一个结构与真实 Vega10 固件一致的合成 64KB ROM，覆盖解析、编辑写回、校验和修复等路径，并验证解析无异常告警（`issues` 为空）。
+Vega 20 的布局验证需要一个真实 Radeon VII / MI50 固件（版权归属 AMD，未入库，见 `.gitignore`）：
+
+```bash
+python tools/verify_vega20_layout.py tests/vega20_amd_sample.rom
+```
+
+工具会断言 `sizeof(PPTable_t) == usStructureSize − 0x1DA`（1256 == 1256）。
 
 ---
 
-## 📄 许可证
+## 已知限制
 
-本项目以 **MIT 许可证** 发布。详见 `LICENSE`（如有）。
+- **Vega 20 的 SPPT 未在真机验证**（手头没有对应显卡）。布局已逐字节核实，但"写进去驱动是否采纳"仍需实机确认。
+- **MI25 的 681 字节 SPPT** 同样未实机验证。驱动按表头 `usStructureSize` 读取，逻辑上自洽。
+- **MI25 / MI50 的 OD 表为空**，WattMan 不暴露调优范围；频率只能直接改表，不能靠 OD 上限。
+- **Vega 10 的显存电压、VDDCI 各只有一档**，修改是全局生效，没有低负载分档。
+- Vega 10 的 SoC 电压没有独立表，MCLK 的 `SOC_VDD` 索引指向 VDDC 表。
 
-> 再次提醒：本工具仅用于学习与研究。修改并刷写显卡固件可能使设备失去保修乃至损坏，风险自负。
+---
+
+## 免责声明
+
+本项目仅用于学习与研究。
+
+写入错误的 PowerPlay 表可能导致驱动无法加载（黑屏 / 设备管理器代码 43）。作者不对任何硬件损坏、数据丢失或其他后果负责。
+
+**写入前请备份原始表并保留 `*_remove.reg`，确认你知道如何进入安全模式恢复。**
+

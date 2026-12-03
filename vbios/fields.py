@@ -6,7 +6,8 @@
 import struct
 from dataclasses import dataclass
 
-FMT_SIZE = {"B": 1, "H": 2, "I": 4}
+# 小端格式码：无符号 B/H/I，有符号 b/h（Vega20 的 GfxOffset 等字段需要）
+FMT_SIZE = {"B": 1, "H": 2, "I": 4, "b": 1, "h": 2}
 
 
 @dataclass(frozen=True)
@@ -14,7 +15,7 @@ class FieldDef:
     key: str          # 内部标识
     name: str         # 界面显示名
     offset: int       # 相对所属表/记录基址的偏移
-    fmt: str          # B=uint8 H=uint16 I=uint32 (小端)
+    fmt: str          # B/H/I=无符号, b/h=有符号 (小端)
     scale: float = 1.0   # 显示值 = 原始值 / scale
     unit: str = ""
     editable: bool = True

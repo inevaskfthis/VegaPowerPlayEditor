@@ -4,26 +4,25 @@ setlocal enabledelayedexpansion
 cd /d "%~dp0"
 
 echo ============================================
-echo   AMD Vega 56/64 VBIOS 编辑器 - 便携版打包
+echo   Vega PowerPlay Editor - portable build
 echo ============================================
 echo.
 
-REM ---- 1. 自动寻找带 tkinter 的 Python（打包 GUI 必须有 tkinter）----
-echo [1/4] 查找可用的 Python（需带 tkinter）...
+REM ---- 1. 寻找带 tkinter 的 Python（不写死安装路径）----
+echo [1/6] 查找可用的 Python（需带 tkinter）...
 set "PY="
-for %%P in (
-    "C:\Program Files\Python310\python.exe"
-    "C:\Program Files\Python311\python.exe"
-    "C:\Program Files\Python312\python.exe"
-    "C:\Python310\python.exe"
-    "python"
-) do (
-    if not defined PY (
-        %%P -c "import tkinter" >nul 2>&1
-        if not errorlevel 1 (
-            set "PY=%%P"
-        )
-    )
+
+REM 优先用 py launcher，它自己知道装了哪些版本
+py -3 -c "import tkinter" >nul 2>&1
+if not errorlevel 1 set "PY=py -3"
+
+if not defined PY (
+    python -c "import tkinter" >nul 2>&1
+    if not errorlevel 1 set "PY=python"
+)
+if not defined PY (
+    python3 -c "import tkinter" >nul 2>&1
+    if not errorlevel 1 set "PY=python3"
 )
 if not defined PY (
     echo.
@@ -40,15 +39,15 @@ echo.
 
 REM ---- 2. 创建隔离的打包环境（不污染系统 Python）----
 if not exist ".build_env\Scripts\python.exe" (
-    echo [2/4] 创建隔离打包环境 .build_env ...
+    echo [2/6] 创建隔离打包环境 .build_env ...
     %PY% -m venv .build_env
     if errorlevel 1 goto :fail
 ) else (
-    echo [2/4] 打包环境已存在，跳过创建。
+    echo [2/6] 打包环境已存在，跳过创建。
 )
 
 REM ---- 3. 安装 PyInstaller ----
-echo [3/4] 安装 / 更新 PyInstaller ...
+echo [3/6] 安装 / 更新 PyInstaller ...
 ".build_env\Scripts\python.exe" -m pip install --upgrade pip -q
 ".build_env\Scripts\python.exe" -m pip install --upgrade pyinstaller -q
 if errorlevel 1 goto :fail
@@ -70,7 +69,7 @@ echo [5/6] 正在打包 GUI 版（约需 1-3 分钟）...
     main.py
 if errorlevel 1 goto :fail
 
-REM ---- 6. 打包 CLI 版（单文件，保留控制台，用于 --dump / --diff）----
+REM ---- 6. 打包 CLI 版（单文件，保留控制台）----
 echo [6/6] 正在打包 CLI 版...
 ".build_env\Scripts\python.exe" -m PyInstaller ^
     --noconfirm --onefile --console ^
@@ -81,16 +80,15 @@ if errorlevel 1 goto :fail
 
 echo.
 echo ============================================
-echo   打包完成！
+echo   打包完成
 echo.
-echo   dist\VegaVBIOS编辑器.exe
-echo       绿色单文件 GUI 版，复制到任意位置双击运行，
-echo       无需安装 Python。
+echo   dist\VegaVBIOS编辑器.exe       GUI 版
+echo   dist\VegaVBIOS编辑器_CLI.exe   CLI 版
 echo.
-echo   dist\VegaVBIOS编辑器_CLI.exe
-echo       命令行版，用于:
-echo         VegaVBIOS编辑器_CLI.exe file.rom --dump
-echo         VegaVBIOS编辑器_CLI.exe --diff A.rom B.rom
+echo   CLI 用法:
+echo     VegaVBIOS编辑器_CLI.exe file.rom --dump
+echo     VegaVBIOS编辑器_CLI.exe --diff A.rom B.rom
+echo     VegaVBIOS编辑器_CLI.exe --sppt-list
 echo ============================================
 echo.
 pause
